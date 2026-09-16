@@ -168,7 +168,30 @@ Defaults!IPMITOOL !logfile, !syslog, !requiretty
 
 Cmnd_Alias DISCOVER = /usr/bin/telegraf-discover *
 telegraf	ALL=(root)	NOPASSWD: DISCOVER
-Defaults!DISCOVER !logfile, !syslog, !pam_session, !requiretty
+Defaults!DISCOVER !logfile, !syslog, !requiretty
+EOF
+fi
+
+# maybe higer linux kernel, such as ubuntu26
+if ! visudo -c -f /etc/sudoers.d/telegraf >/dev/null 2>&1; then
+    cat <<EOF > /etc/sudoers.d/telegraf
+Cmnd_Alias MEGACLI = /usr/bin/MegaCli
+telegraf	ALL=(root)	NOPASSWD: MEGACLI
+
+Cmnd_Alias IPTABLESSHOW = /sbin/iptables -S *
+telegraf	ALL=(root)	NOPASSWD: IPTABLESSHOW
+
+Cmnd_Alias IPTABLESSUM = /sbin/iptables -nvL *
+telegraf	ALL=(root)	NOPASSWD: IPTABLESSUM
+
+Cmnd_Alias PROCGATHER = /usr/bin/procgather *
+telegraf	ALL=(root)	NOPASSWD: PROCGATHER
+
+Cmnd_Alias IPMITOOL = /usr/bin/ipmitool *
+telegraf	ALL=(root)	NOPASSWD: IPMITOOL
+
+Cmnd_Alias DISCOVER = /usr/bin/telegraf-discover *
+telegraf	ALL=(root)	NOPASSWD: DISCOVER
 EOF
 fi
 

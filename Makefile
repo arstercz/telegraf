@@ -29,10 +29,10 @@ else ifneq ($(findstring -rc,$(tag)),)
 	tar_version := $(version)~$(rc)
 else
 	version := $(tag:v%=%)
-	rpm_version := $(version)-6
-	rpm_iteration := 6
-	deb_version := $(version)-6
-	deb_iteration := 6
+	rpm_version := $(version)-7
+	rpm_iteration := 7
+	deb_version := $(version)-7
+	deb_iteration := 7
 	tar_version := $(version)
 endif
 
