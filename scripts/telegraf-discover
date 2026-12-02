@@ -1216,6 +1216,48 @@ sub get_telegraf_content {
   return \%results;
 }
 
+sub _ntp_offset {
+  my ($server, $timeout) = @_;
+  $timeout ||= 3;
+  return undef unless defined $server && length $server;
+
+  $server =~ s/\x{22}|\x{27}//g;   # 去引号
+  $server =~ s{^\w+://}{};         # 去 scheme
+  $server =~ s{:\d+$}{};           # 去 :port
+
+  my $sock = IO::Socket::INET->new(
+    PeerAddr => $server,
+    PeerPort => 123,
+    Proto    => 'udp',
+    Timeout  => $timeout,
+  ) or return undef;
+
+  # 客户端请求包: LI=0, VN=3, Mode=3 => 0x1b，其余 47 字节置 0
+  my $req = pack('C', 0x1b) . ("\0" x 47);
+  defined $sock->send($req) or do { close $sock; return undef };
+
+  # select 做收包超时
+  my $rin = '';
+  vec($rin, fileno($sock), 1) = 1;
+  unless (select(my $rout = $rin, undef, undef, $timeout)) {
+    close $sock;
+    return undef;
+  }
+
+  my $data;
+  defined $sock->recv($data, 48) or do { close $sock; return undef };
+  close $sock;
+  return undef if length($data) < 48;
+
+  # 偏移 40 处是 Transmit Timestamp 的高 32bit(自 1900 年的整秒)
+  my ($tx_sec) = unpack('x40 N', $data);
+  return undef unless $tx_sec;
+
+  my $NTP_EPOCH = 2_208_988_800;          # 1900 与 1970 相差秒数
+  my $correct   = $tx_sec - $NTP_EPOCH;   # 正确的 unix 秒
+  return $correct - time();               # offset
+}
+
 sub _make_line {
   my ($meta, $metric, $key, $value) = @_;
 
@@ -1239,6 +1281,35 @@ sub _make_line {
   return $line;
 }
 
+sub _influx_timestamp_ns {
+  my $self = shift;
+
+  unless ($self->{_time_init}) {
+    $self->{_time_init}   = 1;
+    $self->{_time_offset} = undef;
+
+    my $agent = Utils::parsecfg_file($self->{conf})->{agent} || {};
+    my $tc = $agent->{time_change} || 'false';
+    my $ts = $agent->{time_server} || '';
+    $tc =~ s/\x{22}|\x{27}//g;
+    $ts =~ s/\x{22}|\x{27}//g;
+
+    if (lc($tc) eq 'true' && length $ts) {
+      my $off = _ntp_offset($ts);
+      if (defined $off) {
+        $self->{_time_offset} = $off;
+        Utils::time_print("ntp offset from $ts: ${off}s");
+      }
+      else {
+        Utils::time_print("warn - query ntp $ts failed, send without timestamp");
+      }
+    }
+  }
+
+  return undef unless defined $self->{_time_offset};
+  return sprintf("%d%09d", time() + $self->{_time_offset}, 0);
+}
+
 sub send_custom_to_influxdb {
   my $self   = shift;
   my $metric = shift;
@@ -1249,6 +1320,9 @@ sub send_custom_to_influxdb {
   my $line  = _make_line($metas, $metric, $key, $value);
   return 0 unless defined $line;
   
+  my $ts = $self->_influx_timestamp_ns();
+  $line .= " $ts" if defined $ts;
+
   my $socket = $self->get_socket();
   if (defined $socket) {
     print $socket "$line";
